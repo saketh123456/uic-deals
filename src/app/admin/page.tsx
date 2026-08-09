@@ -1,168 +1,230 @@
 'use client'
 
+export const dynamic = 'force-dynamic'
+
 import { useState, useEffect, useCallback } from 'react'
 import { createClient } from '@/lib/supabase'
 
-interface PendingDeal {
+interface Deal {
   id: string
   title: string
-  description: string
-  valid_hours: string
-  created_at?: string
-  is_approved: boolean
-  merchants?: {
-    id: string
-    name: string
-    category: string
-    address: string
-  }
+  merchant: string
+  original_price: number | null
+  discounted_price: number | null
+  discount_percentage: number | null
+  description: string | null
+  category: string
+  location: string | null
+  expiration_date: string | null
+  is_verified: boolean
+  approved: boolean
+  created_at: string
 }
 
 export default function AdminPage() {
-  const [pendingDeals, setPendingDeals] = useState<PendingDeal[]>([])
-  const [loading, setLoading] = useState(true)
-  const [actionId, setActionId] = useState<string | null>(null)
+  const [password, setPassword] = useState('')
+  const [isAuthenticated, setIsAuthenticated] = useState(false)
+  const [error, setError] = useState('')
+  const [pendingDeals, setPendingDeals] = useState<Deal[]>([])
+  const [approvedDeals, setApprovedDeals] = useState<Deal[]>([])
+  const [loading, setLoading] = useState(false)
+  const [activeTab, setActiveTab] = useState<'pending' | 'approved'>('pending')
 
   const supabase = createClient()
 
-  // Fetch pending (unapproved) deals
-  const fetchPendingDeals = useCallback(async () => {
+  const fetchDeals = useCallback(async () => {
     setLoading(true)
-    const { data: dealsData, error: dealsError } = await supabase
+    
+    const { data: pendingData } = await supabase
       .from('deals')
       .select('*')
-      .eq('is_approved', false)
+      .eq('approved', false)
+      .order('created_at', { ascending: false })
 
-    const { data: merchantsData, error: merchantsError } = await supabase
-      .from('merchants')
+    setPendingDeals(pendingData || [])
+
+    const { data: approvedData } = await supabase
+      .from('deals')
       .select('*')
+      .eq('approved', true)
+      .order('created_at', { ascending: false })
 
-    if (dealsError || merchantsError) {
-      console.error('Fetch Admin Error:', dealsError || merchantsError)
-    } else if (dealsData && merchantsData) {
-      const merchantMap = new Map(merchantsData.map((m) => [m.id, m]))
-      const combined = dealsData.map((deal) => ({
-        ...deal,
-        merchants: merchantMap.get(deal.merchant_id),
-      }))
-      setPendingDeals(combined as PendingDeal[])
-    }
+    setApprovedDeals(approvedData || [])
     setLoading(false)
   }, [supabase])
 
   useEffect(() => {
-    fetchPendingDeals()
-  }, [fetchPendingDeals])
-
-  // Approve a deal
-  const handleApprove = async (dealId: string) => {
-    setActionId(dealId)
-    const { error } = await supabase
-      .from('deals')
-      .update({ is_approved: true })
-      .eq('id', dealId)
-
-    if (error) {
-      alert(`Failed to approve: ${error.message}`)
-    } else {
-      setPendingDeals((prev) => prev.filter((d) => d.id !== dealId))
+    if (isAuthenticated) {
+      fetchDeals()
     }
-    setActionId(null)
+  }, [isAuthenticated, fetchDeals])
+
+  const handleLogin = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (password === 'uic2026admin') {
+      setIsAuthenticated(true)
+      setError('')
+    } else {
+      setError('Invalid admin password')
+    }
   }
 
-  // Reject / Delete a deal
-  const handleReject = async (dealId: string) => {
-    if (!confirm('Are you sure you want to reject and delete this deal submission?')) return
+  const handleApprove = async (id: string) => {
+    const { error } = await supabase
+      .from('deals')
+      .update({ approved: true })
+      .eq('id', id)
 
-    setActionId(dealId)
+    if (error) {
+      alert('Failed to approve deal: ' + error.message)
+    } else {
+      fetchDeals()
+    }
+  }
+
+  const handleDelete = async (id: string) => {
+    if (!confirm('Are you sure you want to delete this deal?')) return
+
     const { error } = await supabase
       .from('deals')
       .delete()
-      .eq('id', dealId)
+      .eq('id', id)
 
     if (error) {
-      alert(`Failed to delete: ${error.message}`)
+      alert('Failed to delete deal: ' + error.message)
     } else {
-      setPendingDeals((prev) => prev.filter((d) => d.id !== dealId))
+      fetchDeals()
     }
-    setActionId(null)
   }
 
+  // MANDATORY SECURITY BLOCK: If not authenticated, render ONLY the password form
+  if (!isAuthenticated) {
+    return (
+      <main className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+        <div className="bg-white p-8 rounded-xl shadow-md max-w-md w-full border border-slate-200">
+          <h1 className="text-2xl font-bold text-slate-800 mb-2">Admin Moderation</h1>
+          <p className="text-sm text-slate-500 mb-6">Enter admin password to review and approve submitted deals.</p>
+          
+          <form onSubmit={handleLogin} className="space-y-4">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">
+                Admin Password
+              </label>
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-600"
+                placeholder="Enter password"
+                required
+              />
+            </div>
+            {error && <p className="text-sm text-red-600">{error}</p>}
+            <button
+              type="submit"
+              className="w-full bg-red-600 text-white py-2 rounded-lg font-semibold hover:bg-red-700 transition-colors"
+            >
+              Access Dashboard
+            </button>
+          </form>
+        </div>
+      </main>
+    )
+  }
+
+  const dealsToDisplay = activeTab === 'pending' ? pendingDeals : approvedDeals
+
   return (
-    <main className="min-h-screen bg-slate-100 p-4 sm:p-8">
-      <div className="max-w-3xl mx-auto">
-        <div className="flex justify-between items-center mb-6">
+    <main className="min-h-screen bg-slate-50 p-6 md:p-12">
+      <div className="max-w-6xl mx-auto">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
           <div>
-            <h1 className="text-2xl font-black text-gray-950">UIC Deals Admin Dashboard</h1>
-            <p className="text-xs text-gray-500 font-medium mt-1">
-              Review and moderate user-submitted campus deals.
-            </p>
+            <h1 className="text-3xl font-bold text-slate-800">UIC Deals Moderation Dashboard</h1>
+            <p className="text-slate-500 mt-1">Review user submissions before they appear publicly</p>
           </div>
-          <a
-            href="/"
-            className="text-xs font-bold bg-white text-gray-800 hover:bg-gray-50 border border-gray-200 px-4 py-2 rounded-xl shadow-xs transition-colors"
+          <button
+            onClick={() => setIsAuthenticated(false)}
+            className="self-start md:self-auto text-sm text-slate-600 hover:text-slate-900 bg-white border border-slate-300 px-4 py-2 rounded-lg"
           >
-            ← Back to App
-          </a>
+            Log Out
+          </button>
+        </div>
+
+        <div className="flex space-x-2 border-b border-slate-200 mb-6">
+          <button
+            onClick={() => setActiveTab('pending')}
+            className={`pb-3 px-4 text-sm font-medium border-b-2 transition-colors ${
+              activeTab === 'pending'
+                ? 'border-red-600 text-red-600'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            Pending Approval ({pendingDeals.length})
+          </button>
+          <button
+            onClick={() => setActiveTab('approved')}
+            className={`pb-3 px-4 text-sm font-medium border-b-2 transition-colors ${
+              activeTab === 'approved'
+                ? 'border-red-600 text-red-600'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            Approved Deals ({approvedDeals.length})
+          </button>
         </div>
 
         {loading ? (
-          <div className="bg-white rounded-2xl p-12 text-center text-xs font-bold text-gray-500 border border-gray-200 shadow-sm">
-            Loading pending deals...
-          </div>
-        ) : pendingDeals.length === 0 ? (
-          <div className="bg-white rounded-2xl p-12 text-center border border-dashed border-gray-300 shadow-sm">
-            <span className="text-2xl mb-2 block">🎉</span>
-            <p className="text-sm font-extrabold text-gray-900">All clear!</p>
-            <p className="text-xs text-gray-500 mt-1">No pending deal submissions to review right now.</p>
+          <p className="text-slate-500">Loading deals...</p>
+        ) : dealsToDisplay.length === 0 ? (
+          <div className="bg-white p-8 rounded-xl text-center border border-slate-200 text-slate-500">
+            No {activeTab} deals found.
           </div>
         ) : (
-          <div className="space-y-4">
-            {pendingDeals.map((deal) => {
-              const merchant = deal.merchants
-              const isProcessing = actionId === deal.id
-
-              return (
-                <div
-                  key={deal.id}
-                  className="bg-white rounded-2xl p-5 shadow-sm border border-gray-200/80 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4"
-                >
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <span className="text-[10px] font-black uppercase bg-amber-100 text-amber-800 px-2 py-0.5 rounded-md">
-                        Pending
+          <div className="grid gap-4">
+            {dealsToDisplay.map((deal) => (
+              <div
+                key={deal.id}
+                className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm flex flex-col md:flex-row justify-between md:items-center gap-4"
+              >
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 uppercase">
+                      {deal.category}
+                    </span>
+                    {deal.merchant && (
+                      <span className="text-xs text-slate-500 font-medium">
+                        • {deal.merchant}
                       </span>
-                      <span className="text-[10px] font-bold uppercase bg-gray-100 text-gray-600 px-2 py-0.5 rounded-md">
-                        {merchant?.category || 'General'}
-                      </span>
-                    </div>
-                    <h3 className="text-lg font-black text-gray-950">
-                      {merchant?.name || 'Unknown Merchant'}
-                    </h3>
-                    <p className="text-xs font-bold text-emerald-600">{deal.title}</p>
-                    <p className="text-xs text-gray-600 leading-relaxed">{deal.description}</p>
-                    <p className="text-[11px] font-medium text-gray-400">🕒 Hours: {deal.valid_hours}</p>
+                    )}
                   </div>
-
-                  <div className="flex sm:flex-col gap-2 w-full sm:w-auto">
-                    <button
-                      onClick={() => handleApprove(deal.id)}
-                      disabled={isProcessing}
-                      className="flex-1 sm:flex-initial bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-5 py-2.5 rounded-xl shadow-xs transition-colors disabled:opacity-50"
-                    >
-                      {isProcessing ? '...' : 'Approve'}
-                    </button>
-                    <button
-                      onClick={() => handleReject(deal.id)}
-                      disabled={isProcessing}
-                      className="flex-1 sm:flex-initial bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold text-xs px-5 py-2.5 rounded-xl border border-rose-200 transition-colors disabled:opacity-50"
-                    >
-                      Reject
-                    </button>
+                  <h2 className="text-lg font-bold text-slate-800">{deal.title}</h2>
+                  {deal.description && (
+                    <p className="text-sm text-slate-600">{deal.description}</p>
+                  )}
+                  <div className="text-xs text-slate-400">
+                    Location: {deal.location || 'N/A'} | Submitted:{' '}
+                    {new Date(deal.created_at).toLocaleDateString()}
                   </div>
                 </div>
-              )
-            })}
+
+                <div className="flex items-center gap-3">
+                  {activeTab === 'pending' && (
+                    <button
+                      onClick={() => handleApprove(deal.id)}
+                      className="bg-emerald-600 text-white text-sm px-4 py-2 rounded-lg font-medium hover:bg-emerald-700 transition-colors"
+                    >
+                      Approve
+                    </button>
+                  )}
+                  <button
+                    onClick={() => handleDelete(deal.id)}
+                    className="bg-red-50 text-red-600 text-sm px-4 py-2 rounded-lg font-medium hover:bg-red-100 transition-colors"
+                  >
+                    Delete
+                  </button>
+                </div>
+              </div>
+            ))}
           </div>
         )}
       </div>
