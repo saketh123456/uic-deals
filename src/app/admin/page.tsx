@@ -35,21 +35,32 @@ export default function AdminPage() {
   const fetchDeals = useCallback(async () => {
     setLoading(true)
     
-    const { data: pendingData } = await supabase
+    // Fetch pending deals
+    const { data: pendingData, error: pendingErr } = await supabase
       .from('deals')
       .select('*')
       .eq('approved', false)
       .order('created_at', { ascending: false })
 
-    setPendingDeals(pendingData || [])
+    if (pendingErr) {
+      console.error('Error fetching pending deals:', pendingErr)
+    } else {
+      setPendingDeals(pendingData || [])
+    }
 
-    const { data: approvedData } = await supabase
+    // Fetch approved deals
+    const { data: approvedData, error: approvedErr } = await supabase
       .from('deals')
       .select('*')
       .eq('approved', true)
       .order('created_at', { ascending: false })
 
-    setApprovedDeals(approvedData || [])
+    if (approvedErr) {
+      console.error('Error fetching approved deals:', approvedErr)
+    } else {
+      setApprovedDeals(approvedData || [])
+    }
+
     setLoading(false)
   }, [supabase])
 
@@ -97,7 +108,7 @@ export default function AdminPage() {
     }
   }
 
-  // MANDATORY SECURITY BLOCK: If not authenticated, render ONLY the password form
+  // STRICT ACCESS CONTROL: Returns early before rendering any dashboard UI
   if (!isAuthenticated) {
     return (
       <main className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
@@ -150,6 +161,7 @@ export default function AdminPage() {
           </button>
         </div>
 
+        {/* Navigation Tabs */}
         <div className="flex space-x-2 border-b border-slate-200 mb-6">
           <button
             onClick={() => setActiveTab('pending')}
